@@ -86,6 +86,25 @@ class MainActivity : Activity() {
             setOnCheckedChangeListener { _, on -> prefs.sayAppName = on }
         })
 
+        note("What to read from each notification:")
+        root.addView(Spinner(this).apply {
+            val opts = Prefs.READ_OPTIONS
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, opts.map { it.second })
+            setSelection(opts.indexOfFirst { it.first == prefs.readAmount }.coerceAtLeast(0))
+            onItemSelectedListener = onSelect { prefs.readAmount = opts[it].first }
+        })
+
+        note("Never read these words (separate with commas):")
+        root.addView(EditText(this).apply {
+            hint = "e.g. Daily stuff, from channel"
+            setText(prefs.skipPhrases)
+            addTextChangedListener(object : TextWatcher {
+                override fun afterTextChanged(s: Editable?) { prefs.skipPhrases = s.toString() }
+                override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            })
+        })
+
         val search = EditText(this).apply { hint = "Search apps"; setSingleLine() }
         root.addView(search)
         val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }

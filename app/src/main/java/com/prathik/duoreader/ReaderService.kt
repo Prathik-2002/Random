@@ -23,7 +23,10 @@ class ReaderService : NotificationListenerService() {
         if (n.flags and Notification.FLAG_ONGOING_EVENT != 0) return
 
         val label = appLabel(sbn.packageName)
-        val text = extractText(n, label) ?: return
+        val (title, body) = extractParts(n, label)
+        val text = removePhrases(shorten(title, body, prefs.readAmount), prefs.skipPhrases)
+        if (text.isBlank()) return
+
         val fingerprint = sbn.key + "|" + text
         if (fingerprint in recent) return
         recent.addLast(fingerprint)
@@ -37,24 +40,49 @@ class ReaderService : NotificationListenerService() {
         packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString()
     }.getOrDefault("New notification")
 
-    /** Pulls the readable part out of a notification: newest chat line, big text, or title + text. */
-    private fun extractText(n: Notification, appName: String): String? {
-        val e = n.extras ?: return null
+    /** Title and body of the notification, with the app's own name removed. */
+    private fun extractParts(n: Notification, appName: String): Pair<String, String> {
+        val e = n.extras ?: return "" to ""
         // Many apps (Claude Duet included) put their own name in the title; never read that.
         val title = withoutAppName(e.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim().orEmpty(), appName)
 
-        // Messaging-style notifications: read only the newest message.
+        // Messaging-style notifications: use only the newest message.
         val messages = e.getParcelableArray(Notification.EXTRA_MESSAGES)
-        if (!messages.isNullOrEmpty()) {
-            val last = messages.last() as? android.os.Bundle
-            val body = last?.getCharSequence("text")?.toString()?.trim()
-            if (!body.isNullOrEmpty()) return join(title, withoutAppName(body, appName)).ifEmpty { null }
+        val newest = (messages?.lastOrNull() as? android.os.Bundle)?.getCharSequence("text")?.toString()?.trim()
+        val body = newest?.takeIf { it.isNotEmpty() }
+            ?: (e.getCharSequence(Notification.EXTRA_BIG_TEXT) ?: e.getCharSequence(Notification.EXTRA_TEXT))
+                ?.toString()?.trim().orEmpty()
+
+        return title to withoutAppName(body, appName)
+    }
+
+    /** Cuts the notification down to the amount chosen in settings. */
+    private fun shorten(title: String, body: String, amount: String): String = when (amount) {
+        Prefs.READ_MESSAGE -> body.ifEmpty { title }
+        Prefs.READ_SENTENCE -> firstSentence(body).ifEmpty { title }
+        Prefs.READ_TITLE -> title.ifEmpty { firstSentence(body) }
+        else -> join(title, body)
+    }
+
+    /** Drops any phrase you listed in settings (case doesn't matter), then tidies leftover punctuation. */
+    private fun removePhrases(text: String, phrases: String): String {
+        var out = text
+        phrases.split(',', '\n').map { it.trim() }.filter { it.isNotEmpty() }.forEach { p ->
+            out = out.replace(Regex(Regex.escape(p), RegexOption.IGNORE_CASE), " ")
         }
+        return out.replace(Regex("\\s+"), " ").replace(Regex("\\s+([.,!?:])"), "$1")
+            .trim().trim('.', ',', ':', '-', '·', '|').trim()
+    }
 
-        val body = (e.getCharSequence(Notification.EXTRA_BIG_TEXT)
-            ?: e.getCharSequence(Notification.EXTRA_TEXT))?.toString()?.trim().orEmpty()
+    private fun firstSentence(text: String): String {
+        val firstLine = text.lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() }.orEmpty()
+        val sentence = firstLine.split(Regex("(?<=[.!?])\\s+"), limit = 2).first()
+        return firstWords(sentence, 25)
+    }
 
-        return join(title, withoutAppName(body, appName)).ifEmpty { null }
+    private fun firstWords(text: String, max: Int): String {
+        val words = text.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
+        return if (words.size <= max) words.joinToString(" ") else words.take(max).joinToString(" ") + "…"
     }
 
     /** Removes the app's name when it is the whole text or sits at the start ("Claude Duet: …"). */

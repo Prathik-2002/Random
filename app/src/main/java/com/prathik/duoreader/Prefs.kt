@@ -21,6 +21,29 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("say_app_name", true)
         set(v) = sp.edit().putBoolean("say_app_name", v).apply()
 
+    /** How much of each notification to read. Default: just the message, without the title. */
+    var readAmount: String
+        get() = sp.getString("read_amount", READ_MESSAGE) ?: READ_MESSAGE
+        set(v) = sp.edit().putString("read_amount", v).apply()
+
+    /** Comma-separated words/phrases never to read out, e.g. "from channel daily stuff". */
+    var skipPhrases: String
+        get() = sp.getString("skip_phrases", "") ?: ""
+        set(v) = sp.edit().putString("skip_phrases", v).apply()
+
+    companion object {
+        const val READ_MESSAGE = "message"     // message only, skip the title
+        const val READ_SENTENCE = "sentence"   // first sentence of the message only
+        const val READ_TITLE = "title"         // title only
+        const val READ_ALL = "all"             // title and full message
+        val READ_OPTIONS = listOf(
+            READ_MESSAGE to "Message only (skip the title)",
+            READ_SENTENCE to "First sentence of the message",
+            READ_TITLE to "Title only",
+            READ_ALL to "Everything (title and message)",
+        )
+    }
+
     var enabled: Boolean
         get() = sp.getBoolean("enabled", true)
         set(v) = sp.edit().putBoolean("enabled", v).apply()
