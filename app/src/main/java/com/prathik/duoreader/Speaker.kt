@@ -3,8 +3,10 @@ package com.prathik.duoreader
 import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
+import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.MediaPlayer
+import android.media.AudioTrack
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.speech.tts.Voice
@@ -21,8 +23,9 @@ import java.util.concurrent.TimeUnit
 
 /**
  * Speaks text one item at a time.
- * - With an OpenAI key: uses a lifelike neural cloud voice.
- * - Without one (or if the cloud call fails): uses the most natural voice installed on the phone.
+ * - Natural (default): free offline Kokoro voice, see NaturalVoice.
+ * - Cloud: OpenAI voice if you add a key.
+ * - Phone, or if the others fail: the most natural voice installed on the phone.
  * Music or videos are lowered while it talks, then come back.
  */
 class Speaker private constructor(context: Context) {
@@ -72,6 +75,47 @@ class Speaker private constructor(context: Context) {
 
     fun applyDeviceVoice() = configureTts()
 
+    /** Loads the natural voice in the background so the first notification is quick. */
+    fun warmUp() {
+        if (prefs.engine == Prefs.ENGINE_NATURAL) {
+            queue.execute { runCatching { NaturalVoice.warmUp(app) } }
+        }
+    }
+
+    /** A small, soft beep: one short 880 Hz tone with smooth edges, about a tenth of a second. */
+    private val beepPcm: ShortArray by lazy {
+        val rate = 24_000
+        val n = rate * 90 / 1000
+        ShortArray(n) { i ->
+            val t = i.toDouble() / rate
+            val fadeIn = (i / (rate * 0.006)).coerceAtMost(1.0)
+            val fadeOut = Math.exp(-t * 28)
+            (Math.sin(2 * Math.PI * 880 * t) * fadeIn * fadeOut * 0.22 * Short.MAX_VALUE).toInt().toShort()
+        }
+    }
+
+    private fun playBeep() {
+        val pcm = beepPcm
+        val track = AudioTrack.Builder()
+            .setAudioAttributes(attrs)
+            .setAudioFormat(
+                AudioFormat.Builder().setSampleRate(24_000)
+                    .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                    .setEncoding(AudioFormat.ENCODING_PCM_16BIT).build()
+            )
+            .setBufferSizeInBytes(pcm.size * 2)
+            .setTransferMode(AudioTrack.MODE_STATIC)
+            .build()
+        try {
+            track.write(pcm, 0, pcm.size)
+            track.play()
+            Thread.sleep(90L + 160L)   // the beep, then a short pause before the voice
+        } finally {
+            runCatching { track.stop() }
+            track.release()
+        }
+    }
+
     // ---------- internals ----------
 
     private fun speakNow(text: String) {
@@ -79,11 +123,17 @@ class Speaker private constructor(context: Context) {
             .setAudioAttributes(attrs).build()
         audio.requestAudioFocus(focus)
         try {
-            val key = prefs.openAiKey
-            val spokenByCloud = key.isNotEmpty() && runCatching { speakCloud(text, key) }
-                .onFailure { Log.w(TAG, "Cloud voice failed, using phone voice", it) }
-                .getOrDefault(false)
-            if (!spokenByCloud) speakDevice(text)
+            if (prefs.beep) playBeep()
+            val spoken = when (prefs.engine) {
+                Prefs.ENGINE_NATURAL -> runCatching { NaturalVoice.speak(app, text, prefs.naturalSpeaker, attrs) }
+                    .onFailure { Log.w(TAG, "Natural voice failed, using phone voice", it) }
+                    .getOrDefault(false)
+                Prefs.ENGINE_CLOUD -> prefs.openAiKey.isNotEmpty() && runCatching { speakCloud(text, prefs.openAiKey) }
+                    .onFailure { Log.w(TAG, "Cloud voice failed, using phone voice", it) }
+                    .getOrDefault(false)
+                else -> false
+            }
+            if (!spoken) speakDevice(text)
         } finally {
             audio.abandonAudioFocusRequest(focus)
         }

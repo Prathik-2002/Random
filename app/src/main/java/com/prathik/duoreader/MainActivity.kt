@@ -16,6 +16,7 @@ import android.widget.Button
 import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.Spinner
 import android.widget.Switch
@@ -27,6 +28,7 @@ class MainActivity : Activity() {
     private lateinit var prefs: Prefs
     private lateinit var accessStatus: TextView
     private lateinit var accessButton: Button
+    private var refreshNatural: () -> Unit = {}
 
     private data class AppItem(val label: String, val pkg: String) { override fun toString() = label }
 
@@ -136,12 +138,67 @@ class MainActivity : Activity() {
 
         // 3. Voice
         header("3. Voice")
-        note("Phone voice (free, works offline if downloaded):")
+        fun noteIn(parent: LinearLayout, t: String) =
+            parent.addView(TextView(this).apply { text = t; textSize = 14f; alpha = 0.75f; setPadding(0, dp(8), 0, 0) })
+        fun box() = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+
+        root.addView(Switch(this).apply {
+            text = "Play a small beep first"
+            isChecked = prefs.beep
+            setOnCheckedChangeListener { _, on -> prefs.beep = on }
+        })
+
+        val engines = Prefs.ENGINE_OPTIONS
+        val engineSpinner = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, engines.map { it.second })
+            setSelection(engines.indexOfFirst { it.first == prefs.engine }.coerceAtLeast(0))
+        }
+        root.addView(engineSpinner)
+
+        // Natural (Kokoro) voice
+        val naturalBox = box()
+        val naturalStatus = TextView(this).apply { textSize = 15f; setPadding(0, dp(8), 0, 0) }
+        val progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply { max = 100 }
+        val downloadButton = Button(this).apply {
+            text = "Download natural voice (about 100 MB, once)"
+            setOnClickListener { NaturalVoice.download(this@MainActivity) }
+        }
+        naturalBox.addView(naturalStatus)
+        naturalBox.addView(progress)
+        naturalBox.addView(downloadButton)
+        noteIn(naturalBox, "Who should read:")
+        naturalBox.addView(Spinner(this).apply {
+            val people = Prefs.NATURAL_SPEAKERS
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, people.map { it.second })
+            setSelection(people.indexOfFirst { it.first == prefs.naturalSpeaker }.coerceAtLeast(0))
+            onItemSelectedListener = onSelect { prefs.naturalSpeaker = people[it].first }
+        })
+        refreshNatural = {
+            val ready = NaturalVoice.isReady(this)
+            naturalStatus.text = when {
+                ready -> "✅ Natural voice is ready."
+                NaturalVoice.downloading ->
+                    if (NaturalVoice.progressPercent < 100) "Downloading… ${NaturalVoice.progressPercent}% (keep the app open)"
+                    else "Unpacking…"
+                NaturalVoice.lastError != null -> "Download failed: ${NaturalVoice.lastError}. Check your internet and try again."
+                else -> "Not downloaded yet. Until then, the phone's voice is used."
+            }
+            progress.progress = NaturalVoice.progressPercent
+            progress.visibility = if (NaturalVoice.downloading) View.VISIBLE else View.GONE
+            downloadButton.visibility = if (ready || NaturalVoice.downloading) View.GONE else View.VISIBLE
+        }
+        NaturalVoice.listener = { runOnUiThread { refreshNatural() } }
+        refreshNatural()
+        root.addView(naturalBox)
+
+        // Phone's built-in voice
+        val phoneBox = box()
+        noteIn(phoneBox, "Phone voice:")
         val voices = speaker.availableVoices()
         val voiceNames = listOf("Automatic — most natural") + voices.map {
             "${it.locale.displayName} · ${it.name}" + if (it.isNetworkConnectionRequired) " · online HD" else ""
         }
-        root.addView(Spinner(this).apply {
+        phoneBox.addView(Spinner(this).apply {
             adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, voiceNames)
             val i = voices.indexOfFirst { it.name == prefs.deviceVoice }
             setSelection(if (i >= 0) i + 1 else 0)
@@ -150,9 +207,12 @@ class MainActivity : Activity() {
                 speaker.applyDeviceVoice()
             }
         })
+        root.addView(phoneBox)
 
-        note("\nMost human voice (optional): paste an OpenAI API key. Costs a fraction of a cent per notification. Leave empty to use the phone voice.")
-        root.addView(EditText(this).apply {
+        // OpenAI voice
+        val cloudBox = box()
+        noteIn(cloudBox, "Paste an OpenAI API key. Costs a fraction of a cent per notification.")
+        cloudBox.addView(EditText(this).apply {
             hint = "sk-…"
             setText(prefs.openAiKey)
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
@@ -162,13 +222,26 @@ class MainActivity : Activity() {
                 override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
             })
         })
-        root.addView(Spinner(this).apply {
+        cloudBox.addView(Spinner(this).apply {
             val names = Speaker.CLOUD_VOICES
             adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item,
                 names.map { "Cloud voice: ${it.replaceFirstChar(Char::uppercase)}" })
             setSelection(names.indexOf(prefs.cloudVoice).coerceAtLeast(0))
             onItemSelectedListener = onSelect { prefs.cloudVoice = names[it] }
         })
+        root.addView(cloudBox)
+
+        fun showEngine(engine: String) {
+            naturalBox.visibility = if (engine == Prefs.ENGINE_NATURAL) View.VISIBLE else View.GONE
+            phoneBox.visibility = if (engine == Prefs.ENGINE_PHONE) View.VISIBLE else View.GONE
+            cloudBox.visibility = if (engine == Prefs.ENGINE_CLOUD) View.VISIBLE else View.GONE
+        }
+        showEngine(prefs.engine)
+        engineSpinner.onItemSelectedListener = onSelect {
+            prefs.engine = engines[it].first
+            showEngine(prefs.engine)
+            speaker.warmUp()
+        }
 
         // 4. Test
         header("4. Try it")
@@ -182,8 +255,14 @@ class MainActivity : Activity() {
         setContentView(ScrollView(this).apply { addView(root) })
     }
 
+    override fun onDestroy() {
+        NaturalVoice.listener = null
+        super.onDestroy()
+    }
+
     override fun onResume() {
         super.onResume()
+        refreshNatural()
         val on = hasAccess()
         accessStatus.text = if (on) "✅ On — ready to read your chosen apps"
                             else "❌ Off — tap below and switch on \"Notification Reader\""

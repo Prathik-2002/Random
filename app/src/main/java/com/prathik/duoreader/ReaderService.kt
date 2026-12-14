@@ -12,6 +12,10 @@ class ReaderService : NotificationListenerService() {
 
     private val recent = ArrayDeque<String>()   // avoids reading the same update twice
 
+    override fun onListenerConnected() {
+        Speaker.get(this).warmUp()
+    }
+
     override fun onNotificationPosted(sbn: StatusBarNotification) {
         val prefs = Prefs(this)
         if (!prefs.enabled) return

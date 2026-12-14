@@ -36,6 +36,30 @@ class Prefs(context: Context) {
         const val READ_SENTENCE = "sentence"   // first sentence of the message only
         const val READ_TITLE = "title"         // title only
         const val READ_ALL = "all"             // title and full message
+
+        const val ENGINE_NATURAL = "natural"
+        const val ENGINE_PHONE = "phone"
+        const val ENGINE_CLOUD = "cloud"
+        val ENGINE_OPTIONS = listOf(
+            ENGINE_NATURAL to "Natural voice (free, works offline)",
+            ENGINE_PHONE to "Phone's built-in voice",
+            ENGINE_CLOUD to "OpenAI voice (paid, needs a key)",
+        )
+
+        /** Kokoro v0.19 speakers: id to name. */
+        val NATURAL_SPEAKERS = listOf(
+            1 to "Bella (US, female)",
+            3 to "Sarah (US, female)",
+            2 to "Nicole (US, female, soft)",
+            4 to "Sky (US, female)",
+            0 to "Default (US, female)",
+            5 to "Adam (US, male)",
+            6 to "Michael (US, male)",
+            7 to "Emma (British, female)",
+            8 to "Isabella (British, female)",
+            9 to "George (British, male)",
+            10 to "Lewis (British, male)",
+        )
         val READ_OPTIONS = listOf(
             READ_MESSAGE to "Message only (skip the title)",
             READ_SENTENCE to "First sentence of the message",
@@ -43,6 +67,21 @@ class Prefs(context: Context) {
             READ_ALL to "Everything (title and message)",
         )
     }
+
+    /** Which voice reads aloud: natural (free, offline Kokoro), phone (built-in), or cloud (OpenAI). */
+    var engine: String
+        get() = sp.getString("engine", ENGINE_NATURAL) ?: ENGINE_NATURAL
+        set(v) = sp.edit().putString("engine", v).apply()
+
+    /** Speaker number inside the natural voice model. 1 = Bella. */
+    var naturalSpeaker: Int
+        get() = sp.getInt("natural_speaker", 1)
+        set(v) = sp.edit().putInt("natural_speaker", v).apply()
+
+    /** Play a small beep before each notification. */
+    var beep: Boolean
+        get() = sp.getBoolean("beep", true)
+        set(v) = sp.edit().putBoolean("beep", v).apply()
 
     var enabled: Boolean
         get() = sp.getBoolean("enabled", true)
