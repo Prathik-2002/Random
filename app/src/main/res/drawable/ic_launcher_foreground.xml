@@ -1,0 +1,15 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <!-- Speech bubble with three dots cut out -->
+    <path android:fillColor="#FFFFFFFF" android:fillType="evenOdd"
+        android:pathData="M33,35 H59 A6,6 0 0 1 65,41 V58 A6,6 0 0 1 59,64 H43 L35,72 V64 H33 A6,6 0 0 1 27,58 V41 A6,6 0 0 1 33,35 Z
+            M35.5,49.5 a2.6,2.6 0 1,0 5.2,0 a2.6,2.6 0 1,0 -5.2,0 Z
+            M43.4,49.5 a2.6,2.6 0 1,0 5.2,0 a2.6,2.6 0 1,0 -5.2,0 Z
+            M51.3,49.5 a2.6,2.6 0 1,0 5.2,0 a2.6,2.6 0 1,0 -5.2,0 Z" />
+    <!-- Sound waves -->
+    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="4" android:strokeLineCap="round"
+        android:pathData="M71,43 A9,9 0 0 1 71,56" />
+    <path android:strokeColor="#CCFFFFFF" android:strokeWidth="4" android:strokeLineCap="round"
+        android:pathData="M77,37 A16,16 0 0 1 77,62" />
+</vector>
